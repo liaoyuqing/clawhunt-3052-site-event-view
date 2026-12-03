@@ -1,0 +1,18 @@
+target database: postgresql+psycopg://postgres:***@<pg-host>:<port>/clawhunt_3052_verify
+$ python -m alembic -x db_url=<redacted> upgrade head
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 20261203_0001, create site_event_view and site_event_sync_state
+server: PostgreSQL 16.16 on x86_64-pc-linux-gnu, compiled by gcc (GCC) 12.3.0 20230508 (Anolis OS 12.3.0-15), 64-bit
+site_event_view columns (20): id, org_id, site_id, event_id, title, event_type, start_at, end_at, venue_label, cover_url, summary, industry_tags, signup_channel, capacity_status, mini_program_path, synced_at, created_at, created_by, updated_at, deleted_at
+sync #1: SyncResult(status='success', fetched=3, created=2, updated=0, soft_deleted=0, skipped=1, consecutive_failures=0, alert_raised=False, error=None)
+public query after sync #1: ['evt-demo-member-002', 'evt-demo-public-001']
+sync #2: SyncResult(status='success', fetched=3, created=0, updated=1, soft_deleted=1, skipped=1, consecutive_failures=0, alert_raised=False, error=None)
+soft deleted row kept: id=809f606e-e710-4837-809b-610d08ba92db deleted_at=2026-12-01 10:10:00+08:00
+public query after sync #2: ['evt-demo-member-002']
+$ python -m alembic -x db_url=<redacted> downgrade base
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running downgrade 20261203_0001 -> , create site_event_view and site_event_sync_state
+downgrade base: tables removed
+PG16 SMOKE: OK

@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+*.db
+*.sqlite3
+.env
+docs/evidence/*.tmp
+
+# 内部工作文件，不进公开仓库
+session-id.txt
+problem.json
+REQUIREMENT.md
+REVIEW.md
