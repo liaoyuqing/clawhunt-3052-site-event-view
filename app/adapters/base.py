@@ -40,6 +40,8 @@ class SourceEvent:
     # scheduled / ongoing / cancelled；cancelled 与 closed_door 一样触发软删除。
     status: str = "scheduled"
     updated_at: datetime | None = None
+    # 上游契约：活动新建时 updated_at 必须等于 created_at，增量同步据此不漏新建活动。
+    created_at: datetime | None = None
     # 以下两个字段刻意保留在源模型里，用来证明同步任务不会把它们复制进读模型。
     signup_count: int | None = None
     registrant_ids: list[str] = field(default_factory=list)
@@ -56,9 +58,14 @@ class EventSource(Protocol):
         site_id: uuid.UUID,
         updated_since: datetime | None = None,
     ) -> list[SourceEvent]:
-        """返回 updated_since 之后有变化的公开活动；None 表示全量。
+        """返回 updated_since 之后（含等于）有变化的公开活动；None 表示全量。
 
-        实现约定：
+        上游契约（实现必须满足，否则增量会漏活动）：
+        - **包含性**：必须返回 `updated_at >= updated_since` 的所有活动（含恰好等于）；
+        - **新建活动**：活动新建时 `updated_at` 必须等于其 `created_at`，因此只要
+          `created_at >= updated_since`，新建活动必然落在本轮结果里，不需要额外的全表扫描；
+        - **状态变更**：取消、改为 closed_door 等跨状态变化同样通过 `updated_at` 前移体现，
+          不能只改 status 而不动 updated_at；
         - 只返回 event_type in (public, member_only, closed_door) 的活动；
         - 已被取消的活动也要返回（status=cancelled），同步任务负责软删除；
         - 任何失败抛 EventSourceError（或任意异常，同步任务按失败处理）。

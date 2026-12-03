@@ -60,13 +60,22 @@ def normalize_title(value: str | None, *, max_chars: int = 200) -> str:
 
 
 def normalize_summary(value: str | None, *, max_chars: int = SUMMARY_MAX_CHARS) -> str | None:
-    """超过 max_chars 时截断为「前 max_chars-1 字 + 省略号」，总长仍不超过上限。"""
+    """按 Unicode 码点计长（中文 1 字算 1，不是字节数），**含省略号在内**总长 <= max_chars。
+
+    - 长度 <= max_chars：原样返回；
+    - 长度 > max_chars：取前 max_chars-1 个码点、去掉尾部空白后接「…」，
+      因此总长恒为 max_chars（若尾部空白被去掉则略短，仍满足 <= max_chars）。
+    """
     text = _clean_text(value)
     if not text:
         return None
     if len(text) <= max_chars:
         return text
-    return text[: max_chars - 1].rstrip() + "…"
+    truncated = text[: max_chars - 1].rstrip() + "…"
+    if len(truncated) > max_chars:  # 兜底：任何未来改动都不得越界
+        truncated = truncated[:max_chars]
+    assert len(truncated) <= max_chars, "summary 超过上限"
+    return truncated
 
 
 def normalize_venue_label(

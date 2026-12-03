@@ -13,7 +13,7 @@ pip install -r requirements.txt
 python -m pytest -q
 ```
 
-默认使用 SQLite 内存库，**33 passed**。
+默认使用 SQLite 内存库，**37 passed**。
 
 ### 1.1 跑在 PostgreSQL 16 上（推荐，本交付已实测）
 
@@ -23,7 +23,7 @@ $env:SITE_EVENT_TEST_DATABASE_URL = "postgresql+psycopg://<user>:<secret>@<host>
 python -m pytest -q
 ```
 
-测试会先 `DROP/CREATE SCHEMA site_event_test` 并用 `search_path` 指向该 schema，不会污染库里其他表。本机实测：PostgreSQL 16.16 + pgvector 0.8.7，**33 passed**。
+测试会先 `DROP/CREATE SCHEMA site_event_test` 并用 `search_path` 指向该 schema，不会污染库里其他表。本机实测：PostgreSQL 16.16 + pgvector 0.8.7，**37 passed**。
 
 ### 1.2 迁移与 PostgreSQL 冒烟
 
@@ -70,7 +70,7 @@ docs/evidence/                  # 真实运行日志（pytest SQLite/PG16、PG �
 | `start_at` / `end_at` | `start_at` / `end_at` | 统一转 UTC 存储；`end_at` 可空 |
 | `venue_name` + `venue_address` | `venue_label` | **只到空间名称**：先剔除与地址相同的片段，再按 `·`、`｜`、`，`、`,`、`(` 及地址尾巴正则截断，地址与楼层不出现在读模型 |
 | `cover_url` | `cover_url` | 只接受 `http` / `https`，其他协议置空 |
-| `summary` | `summary` | 上限 120 字；超出**截断**为前 119 字 + `…`（选截断而不是拒绝整条活动，避免一条超长简介让活动从日历消失） |
+| `summary` | `summary` | 上限 120 字；**按 Unicode 码点计长（中文 1 字 = 1 码点，不是 UTF-8 字节），含省略号 `…` 在内总长 ≤ 120**；超出**截断**为前 119 码点 + `…`（选截断而不是拒绝整条活动，避免一条超长简介让活动从日历消失） |
 | `industry_tags` | `industry_tags` | 去空、去重、最多 20 条、每条 ≤32 字；PG 用 JSONB，SQLite 用 JSON |
 | `signup_channel` | `signup_channel` | 枚举 `mini_program` / `onsite` / `none`，未知值回落 `none` |
 | `capacity_status` | `capacity_status` | 枚举 `open` / `few_left` / `full` / `ended`，未知值回落 `open`；**只存状态枚举，不存任何人数数字** |
@@ -112,6 +112,8 @@ registrant, registration, attendee, participant, applicant,
 ### 5.2 增量逻辑
 
 - 每轮取 `site_event_sync_state.last_success_at` 作为 `updated_since` 传给活动模块，只拉变更过的活动；
+- **上游契约（含新建、含等于）**：上游必须返回 `updated_at >= updated_since` 的**所有**活动（含恰好等于），且活动新建时 `updated_at` 必须等于其 `created_at`——因此增量轮次不会漏掉新建的公开活动，不需要额外的全表扫描；取消、改为 `closed_door` 等跨状态变化同样通过 `updated_at` 前移体现（只改 status 不动 `updated_at` 会漏）；
+- 同步服务按契约**原样**传入 `last_success_at`，不做「减一秒 / 截断」补偿；包含性由适配器实现（`MockEventSource` 用 `>=`，用例覆盖「恰好等于边界」与「新建活动」两种场景）；
 - 新增：插入读模型；更新：覆盖白名单字段；活动取消或改成 `closed_door`：写 `deleted_at` **软删除**（行保留，可追溯）；活动重新公开：复活同一行（`deleted_at` 清空，`id` 稳定）；
 - 幂等：同一批数据重复同步不会产生重复行（唯一约束 + upsert 语义）。
 
@@ -135,7 +137,7 @@ registrant, registration, attendee, participant, applicant,
 | 列类型 | `uuid` / `jsonb` / `timestamptz` / 原生 `ENUM` | `Uuid`/`JSON`/`DateTime` 通用类型降级为 TEXT/DATETIME |
 | `event_type` 约束 | 原生 ENUM 只允许 `public`、`member_only`，直接写 `closed_door` 报 `invalid input value for enum` | `create_constraint=True` 生成 CHECK 约束，同样拒绝 |
 | 时区 | timestamptz 取回时按会话时区（本机 Asia/Shanghai），测试统一 `as_utc()` 归一 | 存 naive UTC，`as_utc()` 补 tzinfo |
-| 结果 | 33 passed（`docs/evidence/pytest-postgresql16.txt`） | 33 passed（`docs/evidence/pytest-sqlite.txt`） |
+| 结果 | 37 passed（`docs/evidence/pytest-postgresql16.txt`） | 37 passed（`docs/evidence/pytest-sqlite.txt`） |
 
 `pgvector` 扩展在本单用不到（读模型无向量列），未创建扩展；目标库为 PG16 + pgvector 0.8.7 环境，冒烟脚本打印的 `select version()` 见证据文件。
 

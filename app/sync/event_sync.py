@@ -101,6 +101,9 @@ class EventSyncService:
                     self._adapter.fetch_public_events(
                         org_id=self._org_id,
                         site_id=self._site_id,
+                        # 按上游契约原样传入 last_success_at：包含性（>=）由适配器保证，
+                        # 这里不做「减一秒 / 截断」之类的补偿——新建活动的 updated_at == created_at，
+                        # 只要 >= 上一轮成功时间就一定会被拉到。
                         updated_since=as_utc(state.last_success_at),
                     )
                 )

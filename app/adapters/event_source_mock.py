@@ -84,10 +84,12 @@ class MockEventSource:
             if event.status != "deleted_from_source"
         ]
         if updated_since is not None:
+            # 契约要求「含等于」：上游把 updated_at 停在上一轮成功时间也必须返回，
+            # 否则恰好落在边界上的新建/变更活动会被漏掉。
             events = [
                 event
                 for event in events
-                if event.updated_at is not None and _as_utc(event.updated_at) > _as_utc(updated_since)
+                if event.updated_at is not None and _as_utc(event.updated_at) >= _as_utc(updated_since)
             ]
         return sorted(events, key=lambda event: event.event_id)
 

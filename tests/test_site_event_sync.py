@@ -435,10 +435,28 @@ class TestFieldNormalization:
         assert row.summary.endswith("…")
         assert row.summary[:-1] == long_summary[: SUMMARY_MAX_CHARS - 1]
 
-    def test_summary_at_limit_is_kept_as_is(self):
+    def test_summary_exactly_at_limit_is_returned_unchanged(self):
+        """恰好 120 码点：原样返回，长度精确 120。"""
         exact = "会" * SUMMARY_MAX_CHARS
-        assert normalize_summary(exact) == exact
-        assert len(normalize_summary(exact + "多")) == SUMMARY_MAX_CHARS
+        out = normalize_summary(exact)
+        assert out == exact
+        assert len(out) == SUMMARY_MAX_CHARS
+
+    def test_summary_one_codepoint_over_limit_is_capped(self):
+        """121 码点：截断到恰好 120，末位是省略号，前 119 字与原文逐字相同。"""
+        source = "产" * (SUMMARY_MAX_CHARS + 1)
+        out = normalize_summary(source)
+        assert len(out) == SUMMARY_MAX_CHARS
+        assert out.endswith("…")
+        assert out[:-1] == source[: SUMMARY_MAX_CHARS - 1]
+
+    def test_summary_far_over_limit_is_capped_at_limit(self):
+        """300 码点：仍为 120；口径是 Unicode 码点而不是 UTF-8 字节。"""
+        source = "讲" * 300
+        out = normalize_summary(source)
+        assert len(out) == SUMMARY_MAX_CHARS
+        assert out.endswith("…")
+        assert len(out.encode("utf-8")) > SUMMARY_MAX_CHARS
 
     def test_venue_label_strips_address_and_floor(self, session_factory, clock, session):
         adapter = MockEventSource([make_public_event()])
@@ -493,7 +511,7 @@ class TestIncrementalSync:
         assert len(fetch_rows(session)) == 2
 
     def test_only_changed_events_are_fetched(self, session_factory, clock, session):
-        adapter = MockEventSource([make_public_event("evt-old", updated_at=T0)])
+        adapter = MockEventSource([make_public_event("evt-old", updated_at=T0 - timedelta(hours=1))])
         service = build_service(session_factory, adapter, clock)
         assert service.run_once().fetched == 1
 
@@ -503,6 +521,49 @@ class TestIncrementalSync:
         assert second.fetched == 1
         assert second.created == 1
         assert {row.event_id for row in fetch_rows(session)} == {"evt-old", "evt-new"}
+
+    def test_new_event_created_after_last_sync_is_picked_up(self, session_factory, clock, session):
+        """上游契约：新建活动 updated_at == created_at，增量轮次必须能拉到它。"""
+        adapter = MockEventSource(
+            [make_public_event("evt-existing", updated_at=T0 - timedelta(hours=2))]
+        )
+        service = build_service(session_factory, adapter, clock)
+        assert service.run_once().created == 1
+
+        clock.advance(600)
+        created_at = clock.value
+        adapter.add(
+            make_public_event(
+                "evt-brand-new",
+                updated_at=created_at,
+                created_at=created_at,
+            )
+        )
+        second = service.run_once()
+        assert second.fetched == 1
+        assert second.created == 1
+        assert {row.event_id for row in fetch_rows(session)} == {
+            "evt-existing",
+            "evt-brand-new",
+        }
+
+    def test_event_updated_exactly_at_last_sync_is_picked_up(
+        self, session_factory, clock, session
+    ):
+        """边界：updated_at 恰好等于上一轮 last_success_at 也必须被拉到（>= 而非 >）。"""
+        adapter = MockEventSource([make_public_event("evt-edge", updated_at=T0)])
+        service = build_service(session_factory, adapter, clock)
+        assert service.run_once().created == 1
+
+        adapter.replace("evt-edge", title="产业沙龙：智能制造专场（边界轮）", updated_at=T0)
+        clock.advance(600)
+        second = service.run_once()
+        assert second.fetched == 1
+        assert second.updated == 1
+
+        session.expire_all()
+        row = session.execute(select(SiteEventView)).scalar_one()
+        assert row.title.endswith("（边界轮）")
 
     def test_updated_fields_are_overwritten(self, session_factory, clock, session):
         adapter = MockEventSource([make_public_event()])
